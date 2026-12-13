@@ -29,11 +29,11 @@ import (
 var webFS embed.FS
 
 type session struct {
-	User    string
-	Pass    string
-	Nick    string
-	Channel string
-	Expires time.Time
+	User    string    `json:"user"`
+	Pass    string    `json:"pass"`
+	Nick    string    `json:"nick"`
+	Channel string    `json:"channel"`
+	Expires time.Time `json:"expires"`
 }
 
 type server struct {
@@ -45,6 +45,10 @@ type server struct {
 	mu    sync.Mutex
 	sess  map[string]*session
 	files map[string]downloadedFile
+
+	// sessFile — куда сохранять сессии, чтобы перезапуск контейнера
+	// не выкидывал людей на страницу входа.
+	sessFile string
 }
 
 type downloadedFile struct {
@@ -54,11 +58,59 @@ type downloadedFile struct {
 }
 
 func newServer(host string, port int, secure bool) *server {
-	return &server{
+	s := &server{
 		ttHost: host, ttPort: port, secure: secure,
 		sess:  make(map[string]*session),
 		files: make(map[string]downloadedFile),
 	}
+	s.sessFile = envOr("SESSION_FILE", "/data/sessions.json")
+	s.loadSessions()
+	return s
+}
+
+// loadSessions поднимает сохранённые сессии (если файл есть и читается).
+func (s *server) loadSessions() {
+	if s.sessFile == "" {
+		return
+	}
+	b, err := os.ReadFile(s.sessFile)
+	if err != nil {
+		return
+	}
+	var saved map[string]*session
+	if err := json.Unmarshal(b, &saved); err != nil {
+		log.Printf("сессии: файл %s не разобран (%v)", s.sessFile, err)
+		return
+	}
+	now := time.Now()
+	kept := 0
+	for tok, sess := range saved {
+		if sess == nil || now.After(sess.Expires) {
+			continue
+		}
+		s.sess[tok] = sess
+		kept++
+	}
+	log.Printf("сессии: восстановлено %d из %s", kept, s.sessFile)
+}
+
+// saveSessions пишет сессии на диск. Вызывается под уже взятым s.mu.
+func (s *server) saveSessionsLocked() {
+	if s.sessFile == "" {
+		return
+	}
+	b, err := json.Marshal(s.sess)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(s.sessFile), 0o700); err != nil {
+		return
+	}
+	tmp := s.sessFile + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, s.sessFile)
 }
 
 func (s *server) token() string {
@@ -78,7 +130,10 @@ func (s *server) get(r *http.Request) *session {
 	defer s.mu.Unlock()
 	sess := s.sess[c.Value]
 	if sess == nil || time.Now().After(sess.Expires) {
-		delete(s.sess, c.Value)
+		if sess != nil {
+			delete(s.sess, c.Value)
+			s.saveSessionsLocked()
+		}
 		return nil
 	}
 	return sess
@@ -88,6 +143,7 @@ func (s *server) put(sess *session) string {
 	tok := s.token()
 	s.mu.Lock()
 	s.sess[tok] = sess
+	s.saveSessionsLocked()
 	s.mu.Unlock()
 	return tok
 }
@@ -276,6 +332,7 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("ttw"); err == nil {
 		s.mu.Lock()
 		delete(s.sess, c.Value)
+		s.saveSessionsLocked()
 		s.mu.Unlock()
 	}
 	http.SetCookie(w, &http.Cookie{Name: "ttw", Value: "", Path: "/", MaxAge: -1})

@@ -14,6 +14,8 @@ services:
     volumes:
       # алиасы каналов и прочие настройки — правится без пересборки
       - ./gateway.json:/data/gateway.json:ro
+      # сессии и прочее состояние переживают пересоздание контейнера
+      - ttw-state:/data
     healthcheck:
       test: ["CMD-SHELL", "timeout 3 bash -c '</dev/tcp/127.0.0.1/8090' || exit 1"]
       interval: 30s
@@ -25,3 +27,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  ttw-state:
