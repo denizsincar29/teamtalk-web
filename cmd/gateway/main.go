@@ -133,7 +133,9 @@ func loadConfig(path string) (map[string]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		// например, docker создал на месте файла каталог при пустом монтировании
+		log.Printf("конфиг %s не прочитан (%v) — алиасы каналов выключены", path, err)
+		return nil, nil
 	}
 	var cfg struct {
 		Aliases map[string]string `json:"aliases"`

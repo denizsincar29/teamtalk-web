@@ -179,6 +179,8 @@ function renderFiles() {
 }
 
 function renderState() {
+  // пока клиент не вошёл в канал, подсвечиваем корневой
+  if (!state.current) state.current = state.root;
   renderTree();
   renderUsers();
   renderFiles();
