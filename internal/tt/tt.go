@@ -42,6 +42,11 @@ static int msg_errno(TTMessage* m) { return m->clienterrormsg.nErrorNo; }
 static long udp_recv(TTInstance* tt) { ClientStatistics s; if (!TT_GetClientStatistics(tt, &s)) return -1; return (long)s.nUdpBytesRecv; }
 static long udp_sent(TTInstance* tt) { ClientStatistics s; if (!TT_GetClientStatistics(tt, &s)) return -1; return (long)s.nUdpBytesSent; }
 
+static const char* user_nick_by_id(TTInstance* tt, int uid) {
+    static User u;
+    if (!TT_GetUser(tt, uid, &u)) return "";
+    return u.szNickname;
+}
 static int msg_transfer_id(TTMessage* m) { return m->filetransfer.nTransferID; }
 static int msg_transfer_status(TTMessage* m) { return m->filetransfer.nStatus; }
 static int do_recv_file(TTInstance* tt, int chanid, int fileid, const char* path) {
@@ -407,6 +412,13 @@ func (c *Client) nickOrID(nick string, uid int32) string {
 	}
 	if u, ok := c.user(uid); ok && strings.TrimSpace(u.Nick) != "" {
 		return u.Nick
+	}
+	// в событии и в нашем состоянии пусто — спрашиваем сам SDK
+	c.mu.Lock()
+	n := C.GoString(C.user_nick_by_id(c.tt, C.int(uid)))
+	c.mu.Unlock()
+	if strings.TrimSpace(n) != "" {
+		return n
 	}
 	return fmt.Sprintf("участник #%d", uid)
 }

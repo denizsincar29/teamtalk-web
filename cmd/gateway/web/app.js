@@ -46,7 +46,9 @@ function channelLabel(ch) {
 }
 
 function who(m) {
-  return m.nick && String(m.nick).trim() ? m.nick : 'кто-то';
+  if (m.nick && String(m.nick).trim()) return m.nick;
+  const u = m.user_id ? state.users.find((x) => x.id === m.user_id) : null;
+  return u && u.nick ? u.nick : 'кто-то';
 }
 
 function channelName(id) {
