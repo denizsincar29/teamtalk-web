@@ -247,16 +247,17 @@ func (c *Client) loop(opt Options) {
 			uid := int32(C.msg_user_id(&msg))
 			chanID := int32(C.msg_user_channel(&msg))
 			c.setUser(UserInfo{ID: uid, Nick: who, Channel: chanID})
+			// слушаем каждого участника отдельно: микс TT_MUXED_USERID
+			// подмешивает и наш собственный голос — получается эхо
+			if uid != int32(C.TT_GetMyUserID(c.tt)) {
+				C.TT_DoSubscribe(c.tt, C.INT32(uid), C.SUBSCRIBE_VOICE)
+				C.TT_EnableAudioBlockEventEx(c.tt, C.INT32(uid), C.STREAMTYPE_VOICE,
+					(*C.AudioFormat)(nil), 1)
+			}
 			c.emit(Event{Kind: "user", Nick: who, Joined: true, ChannelID: chanID})
 			if !joined && who == opt.Nickname {
 				joined = true
-				ok := C.TT_EnableAudioBlockEventEx(c.tt, C.TT_MUXED_USERID, C.STREAMTYPE_VOICE,
-					(*C.AudioFormat)(nil), 1)
-				if ok == 0 {
-					c.emit(Event{Kind: "status", Text: "не удалось включить приём звука"})
-				} else {
-					c.emit(Event{Kind: "status", Text: "в канале, звук пошёл"})
-				}
+				c.emit(Event{Kind: "status", Text: "в канале, звук пошёл"})
 			}
 		case C.CLIENTEVENT_CMD_USER_UPDATE:
 			c.setUser(UserInfo{
@@ -332,6 +333,9 @@ func (c *Client) loop(opt Options) {
 				ChannelID: int32(C.msg_text_channel(&msg)),
 				Direct:    direct})
 		case C.CLIENTEVENT_USER_AUDIOBLOCK:
+			if int32(C.msg_source(&msg)) == int32(C.TT_GetMyUserID(c.tt)) {
+				break // себя не слушаем
+			}
 			blk := C.TT_AcquireUserAudioBlock(c.tt, C.STREAMTYPE_VOICE, C.INT32(C.msg_source(&msg)))
 			if blk == nil {
 				continue

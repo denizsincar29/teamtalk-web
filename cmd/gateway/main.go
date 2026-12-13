@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -365,18 +366,33 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// звук TT → браузер (заголовок формата один раз, дальше сырой PCM)
+	// звук TT → браузер: всегда моно-16 бит, иначе стерео-поток в браузере
+	// проигрывается вдвое медленнее и с провалом по тону
 	go func() {
 		sentFmt := false
 		for f := range client.Audio {
+			pcm := f.PCM
+			if f.Channels > 1 {
+				frames := len(pcm) / 2 / f.Channels
+				mono := make([]byte, frames*2)
+				for i := 0; i < frames; i++ {
+					var sum int
+					for ch := 0; ch < f.Channels; ch++ {
+						off := (i*f.Channels + ch) * 2
+						sum += int(int16(binary.LittleEndian.Uint16(pcm[off:])))
+					}
+					binary.LittleEndian.PutUint16(mono[i*2:], uint16(int16(sum/f.Channels)))
+				}
+				pcm = mono
+			}
 			if !sentFmt {
-				if err := send(map[string]any{"kind": "fmt", "rate": f.Rate, "channels": f.Channels}); err != nil {
+				if err := send(map[string]any{"kind": "fmt", "rate": f.Rate, "channels": 1}); err != nil {
 					return
 				}
 				sentFmt = true
 			}
 			writeMu.Lock()
-			err := conn.WriteMessage(websocket.BinaryMessage, f.PCM)
+			err := conn.WriteMessage(websocket.BinaryMessage, pcm)
 			writeMu.Unlock()
 			if err != nil {
 				return
