@@ -6,10 +6,14 @@ package main
 #include <stdlib.h>
 #include "TeamTalk.h"
 
+static long udp_recv(TTInstance* tt) { ClientStatistics s; if (!TT_GetClientStatistics(tt, &s)) return -1; return (long)s.nUdpBytesRecv; }
+static unsigned int blk_types(AudioBlock* b) { return (unsigned int)b->uStreamTypes; }
+static int blk_samples(AudioBlock* b) { return (int)b->nSamples; }
 static int msg_event(TTMessage* m) { return m->nClientEvent; }
 static int msg_source(TTMessage* m) { return m->nSource; }
 static const char* msg_user_nick(TTMessage* m) { return m->user.szNickname; }
 static int msg_user_id(TTMessage* m) { return m->user.nUserID; }
+static unsigned int subs_of(TTInstance* tt, int uid) { User u; if (!TT_GetUser(tt, uid, &u)) return 0; return (unsigned int)u.uLocalSubscriptions; }
 static const char* msg_channel_name(TTMessage* m) { return m->channel.szName; }
 */
 import "C"
@@ -87,6 +91,11 @@ func main() {
 	if C.TT_Connect(tt, cs(host), C.INT32(port), C.INT32(port), 0, 0, 0) == 0 {
 		log.Fatal("TT_Connect не принят")
 	}
+	log.Printf("вход virtual: %v, вход default: %v, выход virtual: %v, выход default: %v",
+		C.TT_InitSoundInputDevice(tt, C.INT32(C.TT_SOUNDDEVICE_ID_TEAMTALK_VIRTUAL)) != 0,
+		C.TT_InitSoundInputDevice(tt, 0) != 0,
+		C.TT_InitSoundOutputDevice(tt, C.INT32(C.TT_SOUNDDEVICE_ID_TEAMTALK_VIRTUAL)) != 0,
+		C.TT_InitSoundOutputDevice(tt, 0) != 0)
 	log.Printf("подключаюсь к %s:%d", host, port)
 
 	var pcm []byte
@@ -127,7 +136,7 @@ func main() {
 			C.TT_DoSubscribe(tt, C.INT32(uid), C.SUBSCRIBE_VOICE)
 			C.TT_EnableAudioBlockEventEx(tt, C.INT32(uid), C.STREAMTYPE_VOICE,
 				(*C.AudioFormat)(nil), 1)
-			log.Printf("подписался на %q (id %d)", who, int(uid))
+			log.Printf("подписался на %q (id %d), подписки=%#x", who, int(uid), uint32(C.subs_of(tt, uid)))
 			if !joined && who == nick {
 				joined = true
 				startRecord = time.Now()
@@ -135,6 +144,8 @@ func main() {
 					(*C.AudioFormat)(nil), 1)
 				log.Printf("я в канале, приём микса: %v", ok != 0)
 			}
+		default:
+			log.Printf("событие %d (source %d)", int(C.msg_event(&msg)), int(C.msg_source(&msg)))
 		case C.CLIENTEVENT_USER_AUDIOBLOCK:
 			blk := C.TT_AcquireUserAudioBlock(tt, C.STREAMTYPE_VOICE, C.INT32(C.msg_source(&msg)))
 			if blk == nil {
@@ -145,7 +156,13 @@ func main() {
 			}
 			n := int(blk.nSamples) * int(blk.nChannels) * 2
 			if n > 0 && blk.lpRawAudio != nil {
-				pcm = append(pcm, C.GoBytes(blk.lpRawAudio, C.int(n))...)
+				types := uint32(C.blk_types(blk))
+				if blocks < 6 || types != 0 {
+					log.Printf("блок: source=%d сэмплов=%d типы=%#x", int(C.msg_source(&msg)), int(C.blk_samples(blk)), types)
+				}
+				if types != 0 {
+					pcm = append(pcm, C.GoBytes(blk.lpRawAudio, C.int(n))...)
+				}
 				blocks++
 			}
 			C.TT_ReleaseUserAudioBlock(tt, blk)
@@ -159,6 +176,8 @@ func main() {
 	}
 	log.Printf("блоков: %d, байт PCM: %d, частота: %d, длительность: %.1f с",
 		blocks, len(pcm), rate, float64(len(pcm)/2)/float64(rate))
+	rv := C.udp_recv(tt)
+	log.Printf("UDP принято за сессию: %d байт", int64(rv))
 	if err := writeWAV("/tmp/tt-mux.wav", rate, pcm); err != nil {
 		log.Fatalf("wav: %v", err)
 	}

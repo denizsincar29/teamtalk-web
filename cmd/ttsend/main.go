@@ -15,6 +15,7 @@ func main() {
 	host := flag.String("host", "denizsincar.ru", "")
 	port := flag.Int("port", 10333, "")
 	secs := flag.Int("secs", 10, "")
+	classicVoice := flag.Bool("classic", false, "включить обычную передачу голоса (без InsertAudioBlock)")
 	flag.Parse()
 
 	c, err := tt.New(tt.Options{
@@ -39,6 +40,19 @@ waitJoin:
 			log.Fatal("не вошёл в канал")
 		}
 	}
+
+	if *classicVoice {
+		// классический путь: устройство ввода + TT_EnableVoiceTransmission
+		log.Printf("виртуальный вход: %v", c.InitVirtualSoundInput())
+		log.Printf("передача голоса включена: %v", c.EnableVoiceTransmission(true))
+		time.Sleep(6 * time.Second)
+		c.EnableVoiceTransmission(false)
+		return
+	}
+
+	time.Sleep(2 * time.Second)
+	rv, sd := c.UDPStats()
+	log.Printf("UDP до передачи: принято %d, отправлено %d", rv, sd)
 
 	rate, f := 48000, 440.0
 	blockMs := 100
@@ -88,5 +102,7 @@ waitJoin:
 		time.Sleep(time.Duration(blockMs) * time.Millisecond)
 	}
 	log.Printf("кадров принято SDK: %d, отказано: %d", ok, fail)
+	rv2, sd2 := c.UDPStats()
+	log.Printf("UDP после передачи: принято %d (+%d), отправлено %d (+%d)", rv2, rv2-rv, sd2, sd2-sd)
 	log.Printf("пик в миксе канала: %d из 32767", <-peak)
 }

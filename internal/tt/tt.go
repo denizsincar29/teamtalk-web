@@ -16,6 +16,8 @@ static const char* msg_text(TTMessage* m) { return m->textmessage.szMessage; }
 static const char* msg_text_from(TTMessage* m) { return m->textmessage.szFromUsername; }
 static const char* msg_error(TTMessage* m) { return m->clienterrormsg.szErrorMsg; }
 static int msg_errno(TTMessage* m) { return m->clienterrormsg.nErrorNo; }
+static long udp_recv(TTInstance* tt) { ClientStatistics s; if (!TT_GetClientStatistics(tt, &s)) return -1; return (long)s.nUdpBytesRecv; }
+static long udp_sent(TTInstance* tt) { ClientStatistics s; if (!TT_GetClientStatistics(tt, &s)) return -1; return (long)s.nUdpBytesSent; }
 static int msg_chan_id(TTMessage* m) { return m->channel.nChannelID; }
 static int msg_chan_parent(TTMessage* m) { return m->channel.nParentID; }
 */
@@ -95,6 +97,11 @@ func New(opt Options) (*Client, error) {
 	if c.tt == nil {
 		return nil, errors.New("TT_InitTeamTalkPoll вернул NULL")
 	}
+	// Виртуальные звуковые устройства обязательны и на сервере без звуковой
+	// карты: без них SDK не запускает ни декодирование входящего голоса
+	// (вместо звука приходят блоки тишины), ни кодирование отправляемого.
+	C.TT_InitSoundInputDevice(c.tt, C.INT32(C.TT_SOUNDDEVICE_ID_TEAMTALK_VIRTUAL))
+	C.TT_InitSoundOutputDevice(c.tt, C.INT32(C.TT_SOUNDDEVICE_ID_TEAMTALK_VIRTUAL))
 	host := cs(opt.Host)
 	defer C.free(unsafe.Pointer(host))
 	if C.TT_Connect(c.tt, host, C.INT32(opt.Port), C.INT32(opt.Port), 0, 0, 0) == 0 {
@@ -163,9 +170,6 @@ func (c *Client) loop(opt Options) {
 			c.emit(Event{Kind: "user", Nick: who, Joined: true})
 			if !joined && who == opt.Nickname {
 				joined = true
-				// виртуальное устройство ввода: без него SDK не заводит голосовой поток,
-				// и вставленные блоки остаются локальными
-				C.TT_InitSoundInputDevice(c.tt, C.INT32(C.TT_SOUNDDEVICE_ID_TEAMTALK_VIRTUAL))
 				ok := C.TT_EnableAudioBlockEventEx(c.tt, C.TT_MUXED_USERID, C.STREAMTYPE_VOICE,
 					(*C.AudioFormat)(nil), 1)
 				if ok == 0 {
@@ -252,6 +256,32 @@ func (c *Client) ResolvePath(path string) (int32, error) {
 		cur = found
 	}
 	return cur, nil
+}
+
+// UDPStats возвращает, сколько байт ушло и пришло по UDP (для диагностики).
+func (c *Client) UDPStats() (recv, sent int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return int64(C.udp_recv(c.tt)), int64(C.udp_sent(c.tt))
+}
+
+// InitVirtualSoundInput opens the SDK's dummy capture device so that the
+// normal voice-transmission path can be used (no real microphone needed).
+func (c *Client) InitVirtualSoundInput() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return C.TT_InitSoundInputDevice(c.tt, C.INT32(C.TT_SOUNDDEVICE_ID_TEAMTALK_VIRTUAL)) != 0
+}
+
+// EnableVoiceTransmission turns the classic "transmit microphone" state on/off.
+func (c *Client) EnableVoiceTransmission(on bool) bool {
+	v := C.TTBOOL(0)
+	if on {
+		v = 1
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return C.TT_EnableVoiceTransmission(c.tt, v) != 0
 }
 
 // SendPCM queues microphone audio for transmission. The SDK encodes it.
