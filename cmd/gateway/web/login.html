@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход — TeamTalk</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="center">
+<main class="card">
+  <h1>TeamTalk в браузере</h1>
+  <form id="login">
+    <label for="user">Логин на сервере</label>
+    <input id="user" name="user" autocomplete="username" required>
+    <label for="pass">Пароль</label>
+    <input id="pass" name="pass" type="password" autocomplete="current-password" required>
+    <label for="nick">Ник в канале (необязательно)</label>
+    <input id="nick" name="nick" autocomplete="nickname" placeholder="как вас звать">
+    <label for="channel">Канал (необязательно)</label>
+    <input id="channel" name="channel" placeholder="Альянс/Подканал">
+    <button type="submit" class="primary">Войти</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+const qs = new URLSearchParams(location.search);
+const chan = decodeURIComponent(location.pathname.replace(/^\/+|\/+$/g, '') + (qs.get('channel') || ''));
+document.getElementById('channel').value = location.pathname !== '/login' ? chan : '';
+document.getElementById('nick').value = qs.get('nick') || localStorage.getItem('ttw_nick') || '';
+
+document.getElementById('login').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const st = document.getElementById('status');
+  st.textContent = 'Проверяю учётку на сервере…';
+  const body = {
+    user: document.getElementById('user').value.trim(),
+    pass: document.getElementById('pass').value,
+    nick: document.getElementById('nick').value.trim(),
+    channel: document.getElementById('channel').value.trim(),
+  };
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) { st.textContent = d.error || ('ошибка ' + r.status); return; }
+    localStorage.setItem('ttw_nick', d.nick || body.nick);
+    location.href = '/' + encodeURI(body.channel || '');
+  } catch (e) {
+    st.textContent = 'Сеть: ' + e.message;
+  }
+});
+</script>
+</body>
+</html>

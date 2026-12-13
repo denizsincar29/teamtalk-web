@@ -41,7 +41,7 @@ func main() {
 		}
 	}
 	nick := "ttweb-probe"
-	user, pass := "", ""
+	user, pass := os.Getenv("TT_USER"), os.Getenv("TT_PASS")
 	if len(os.Args) > 3 {
 		nick = os.Args[3]
 	}

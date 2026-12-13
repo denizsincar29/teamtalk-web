@@ -1,5 +1,14 @@
-# SDK: скачивается скриптом, в репозиторий не кладём
+# SDK качается скриптом
 third_party/TeamTalk.h
 third_party/lib/
+.cache/
+
+# артефакты сборки
+/gateway
 /ttprobe
 /cmd/ttprobe/ttprobe
+
+# локальные настройки и секреты
+.env
+gateway.json
+teamtalks/

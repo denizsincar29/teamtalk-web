@@ -1,0 +1,7 @@
+third_party/
+.cache/
+.git/
+gateway
+.env
+gateway.json
+teamtalks/

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeamTalk</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <h1>TeamTalk</h1>
+  <p id="channel-label" class="muted"></p>
+</header>
+
+<main>
+  <section aria-labelledby="h-talk">
+    <h2 id="h-talk">Микрофон</h2>
+    <p id="status" role="status" aria-live="polite">Соединяюсь…</p>
+    <button id="ptt" type="button" class="ptt" aria-pressed="false">Говорить</button>
+    <p class="hint">Держите <kbd id="ptt-key">правый Ctrl</kbd> или кнопку, чтобы говорить. Отпустите — микрофон выключен.</p>
+  </section>
+
+  <section aria-labelledby="h-users">
+    <h2 id="h-users">В канале</h2>
+    <ul id="users"></ul>
+  </section>
+
+  <section aria-labelledby="h-settings">
+    <h2 id="h-settings">Настройки</h2>
+    <label for="keybind">Клавиша «говорить»</label>
+    <input id="keybind" readonly placeholder="нажмите любую клавишу">
+    <button id="keyreset" type="button" class="secondary">Правый Ctrl</button>
+    <div class="row">
+      <button id="logout" type="button" class="secondary">Выйти</button>
+    </div>
+    <p class="hint">Клавиша запоминается в этом браузере. Правый Ctrl по умолчанию.</p>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
