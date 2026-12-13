@@ -45,6 +45,10 @@ function channelLabel(ch) {
   return ch && ch.name && ch.name.trim() ? ch.name : 'Корневой канал';
 }
 
+function who(m) {
+  return m.nick && String(m.nick).trim() ? m.nick : 'кто-то';
+}
+
 function channelName(id) {
   const ch = state.channels.find((c) => c.id === id);
   return ch ? channelLabel(ch) : 'канал';
@@ -452,26 +456,26 @@ function handleEvent(m) {
     }
     case 'join':
       if (liveReady && m.user_id !== state.me) {
-        announce(`${m.nick} подключился к каналу ${channelName(m.channel_id)}`);
+        announce(`${who(m)} подключился к каналу ${channelName(m.channel_id)}`);
       }
       break;
     case 'left':
       if (liveReady && m.user_id !== state.me) {
-        announce(`${m.nick} покинул канал ${channelName(m.channel_id)}`);
+        announce(`${who(m)} покинул канал ${channelName(m.channel_id)}`);
       }
       break;
     case 'loggedin':
-      if (liveReady) announce(`${m.nick} зашёл на сервер`);
+      if (liveReady) announce(`${who(m)} зашёл на сервер`);
       break;
     case 'loggedout':
-      if (liveReady) announce(`${m.nick} вышел с сервера`);
+      if (liveReady) announce(`${who(m)} вышел с сервера`);
       break;
     case 'moved':
-      if (liveReady) announce(`${m.nick} перешёл в канал ${channelName(m.channel_id)}`);
+      if (liveReady) announce(`${who(m)} перешёл в канал ${channelName(m.channel_id)}`);
       break;
     case 'text':
       addChat(m.nick, m.text, m.direct);
-      announce(m.direct ? `Личное сообщение от ${m.nick}: ${m.text}` : `${m.nick}: ${m.text}`);
+      announce(m.direct ? `Личное сообщение от ${who(m)}: ${m.text}` : `${who(m)}: ${m.text}`);
       if (m.direct && pmTarget && m.from_id === pmTarget.id) pmLog(`${m.nick}: ${m.text}`);
       break;
     case 'pm_sent':

@@ -254,12 +254,14 @@ func (c *Client) loop(opt Options) {
 			c.emit(Event{Kind: "status", Text: fmt.Sprintf("сервер: %s (%d)",
 				C.GoString(C.msg_error(&msg)), int(C.msg_errno(&msg)))})
 		case C.CLIENTEVENT_CMD_USER_LOGGEDIN:
-			c.emit(Event{Kind: "loggedin", Nick: C.GoString(C.msg_user_nick(&msg)),
-				UserID: int32(C.msg_user_id(&msg))})
+			uid := int32(C.msg_user_id(&msg))
+			c.emit(Event{Kind: "loggedin", Nick: c.nickOrID(C.GoString(C.msg_user_nick(&msg)), uid),
+				UserID: uid})
 		case C.CLIENTEVENT_CMD_USER_LOGGEDOUT:
-			c.dropUser(int32(C.msg_user_id(&msg)))
-			c.emit(Event{Kind: "loggedout", Nick: C.GoString(C.msg_user_nick(&msg)),
-				UserID: int32(C.msg_user_id(&msg))})
+			uid := int32(C.msg_user_id(&msg))
+			nick := c.nickOrID(C.GoString(C.msg_user_nick(&msg)), uid)
+			c.dropUser(uid)
+			c.emit(Event{Kind: "loggedout", Nick: nick, UserID: uid})
 		case C.CLIENTEVENT_CMD_USER_JOINED:
 			who := C.GoString(C.msg_user_nick(&msg))
 			uid := int32(C.msg_user_id(&msg))
@@ -272,7 +274,7 @@ func (c *Client) loop(opt Options) {
 				C.TT_EnableAudioBlockEventEx(c.tt, C.INT32(uid), C.STREAMTYPE_VOICE,
 					(*C.AudioFormat)(nil), 1)
 			}
-			c.emit(Event{Kind: "join", Nick: who, UserID: uid, ChannelID: chanID})
+			c.emit(Event{Kind: "join", Nick: c.nickOrID(who, uid), UserID: uid, ChannelID: chanID})
 			if !joined && who == opt.Nickname {
 				joined = true
 				c.emit(Event{Kind: "status", Text: "в канале, звук пошёл"})
@@ -290,7 +292,7 @@ func (c *Client) loop(opt Options) {
 			uid := int32(C.msg_user_id(&msg))
 			chanID := int32(C.msg_user_channel(&msg))
 			c.dropUser(uid)
-			c.emit(Event{Kind: "left", Nick: C.GoString(C.msg_user_nick(&msg)),
+			c.emit(Event{Kind: "left", Nick: c.nickOrID(C.GoString(C.msg_user_nick(&msg)), uid),
 				UserID: uid, ChannelID: chanID})
 		case C.CLIENTEVENT_CMD_CHANNEL_NEW:
 			id := int32(C.msg_chan_id(&msg))
@@ -352,7 +354,7 @@ func (c *Client) loop(opt Options) {
 			}
 		case C.CLIENTEVENT_CMD_USER_TEXTMSG:
 			direct := int(C.msg_text_type(&msg)) == int(C.MSGTYPE_USER)
-			c.emit(Event{Kind: "text", Nick: C.GoString(C.msg_text_from(&msg)),
+			c.emit(Event{Kind: "text", Nick: c.nickOrID(C.GoString(C.msg_text_from(&msg)), int32(C.msg_text_from_id(&msg))),
 				Text:      C.GoString(C.msg_text(&msg)),
 				FromID:    int32(C.msg_text_from_id(&msg)),
 				ChannelID: int32(C.msg_text_channel(&msg)),
@@ -395,6 +397,18 @@ func (c *Client) setUser(u UserInfo) {
 	c.users[u.ID] = u
 	c.stateMu.Unlock()
 	c.touch()
+}
+
+// nickOrID подставляет ник из состояния, если в событии он не пришёл,
+// и «участник #N» — если ника нет вовсе. Так в интерфейс не уходит пустота.
+func (c *Client) nickOrID(nick string, uid int32) string {
+	if strings.TrimSpace(nick) != "" {
+		return nick
+	}
+	if u, ok := c.user(uid); ok && strings.TrimSpace(u.Nick) != "" {
+		return u.Nick
+	}
+	return fmt.Sprintf("участник #%d", uid)
 }
 
 // user возвращает сохранённого участника.
