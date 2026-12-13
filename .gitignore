@@ -1,0 +1,5 @@
+# SDK: скачивается скриптом, в репозиторий не кладём
+third_party/TeamTalk.h
+third_party/lib/
+/ttprobe
+/cmd/ttprobe/ttprobe
