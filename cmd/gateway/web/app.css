@@ -181,3 +181,81 @@ kbd {
   border-radius: 5px;
   padding: .05rem .35rem;
 }
+
+/* участники внутри дерева */
+.node.user {
+  padding-left: 1.2rem;
+  color: #cfd6e4;
+  font-size: .95rem;
+}
+
+.node.user::before {
+  content: "• ";
+  color: var(--muted);
+}
+
+/* контекстное меню */
+.ctxmenu {
+  position: absolute;
+  z-index: 50;
+  min-width: 13rem;
+  padding: .3rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / .45);
+  display: grid;
+  gap: .15rem;
+}
+
+.ctxmenu button {
+  width: 100%;
+  margin: 0;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: .45rem .6rem;
+}
+
+.ctxmenu button:hover,
+.ctxmenu button:focus-visible {
+  background: #2c3550;
+  border-color: var(--accent);
+}
+
+/* окно личных сообщений */
+.pm {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgb(8 10 14 / .65);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.pm-box {
+  width: min(28rem, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1rem 1.1rem;
+}
+
+.pm-log {
+  margin: 0 0 .6rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  display: grid;
+  gap: .25rem;
+  color: var(--text);
+}
+
+.pm-log:empty::before {
+  content: "Сообщений пока нет";
+  color: var(--muted);
+}
+
+.pm-actions { display: flex; gap: .5rem; }
+.pm-actions button { width: auto; }

@@ -23,6 +23,15 @@ static const char* msg_text(TTMessage* m) { return m->textmessage.szMessage; }
 static const char* msg_text_from(TTMessage* m) { return m->textmessage.szFromUsername; }
 static int msg_text_type(TTMessage* m) { return m->textmessage.nMsgType; }
 static int msg_text_channel(TTMessage* m) { return m->textmessage.nChannelID; }
+static int msg_text_from_id(TTMessage* m) { return m->textmessage.nFromUserID; }
+static int do_send_private_text(TTInstance* tt, int touserid, const char* text) {
+    TextMessage m;
+    memset(&m, 0, sizeof(m));
+    m.nMsgType = MSGTYPE_USER;
+    m.nToUserID = touserid;
+    snprintf(m.szMessage, TT_STRLEN, "%s", text);
+    return TT_DoTextMessage(tt, &m);
+}
 static int msg_file_id(TTMessage* m) { return m->remotefile.nFileID; }
 static int msg_file_channel(TTMessage* m) { return m->remotefile.nChannelID; }
 static long long msg_file_size(TTMessage* m) { return (long long)m->remotefile.nFileSize; }
@@ -96,11 +105,13 @@ type FileInfo struct {
 
 // Event is a coarse state change pushed to the browser.
 type Event struct {
-	Kind      string `json:"kind"` // status | user | text | sync | files
+	// status | sync | files | text | join | left | loggedin | loggedout | moved
+	Kind      string `json:"kind"`
 	Text      string `json:"text,omitempty"`
 	Nick      string `json:"nick,omitempty"`
-	Joined    bool   `json:"joined,omitempty"`
+	UserID    int32  `json:"user_id,omitempty"`
 	ChannelID int32  `json:"channel_id,omitempty"`
+	FromID    int32  `json:"from_id,omitempty"`
 	Direct    bool   `json:"direct,omitempty"`
 }
 
@@ -242,6 +253,13 @@ func (c *Client) loop(opt Options) {
 		case C.CLIENTEVENT_CMD_ERROR:
 			c.emit(Event{Kind: "status", Text: fmt.Sprintf("сервер: %s (%d)",
 				C.GoString(C.msg_error(&msg)), int(C.msg_errno(&msg)))})
+		case C.CLIENTEVENT_CMD_USER_LOGGEDIN:
+			c.emit(Event{Kind: "loggedin", Nick: C.GoString(C.msg_user_nick(&msg)),
+				UserID: int32(C.msg_user_id(&msg))})
+		case C.CLIENTEVENT_CMD_USER_LOGGEDOUT:
+			c.dropUser(int32(C.msg_user_id(&msg)))
+			c.emit(Event{Kind: "loggedout", Nick: C.GoString(C.msg_user_nick(&msg)),
+				UserID: int32(C.msg_user_id(&msg))})
 		case C.CLIENTEVENT_CMD_USER_JOINED:
 			who := C.GoString(C.msg_user_nick(&msg))
 			uid := int32(C.msg_user_id(&msg))
@@ -254,20 +272,26 @@ func (c *Client) loop(opt Options) {
 				C.TT_EnableAudioBlockEventEx(c.tt, C.INT32(uid), C.STREAMTYPE_VOICE,
 					(*C.AudioFormat)(nil), 1)
 			}
-			c.emit(Event{Kind: "user", Nick: who, Joined: true, ChannelID: chanID})
+			c.emit(Event{Kind: "join", Nick: who, UserID: uid, ChannelID: chanID})
 			if !joined && who == opt.Nickname {
 				joined = true
 				c.emit(Event{Kind: "status", Text: "в канале, звук пошёл"})
 			}
 		case C.CLIENTEVENT_CMD_USER_UPDATE:
-			c.setUser(UserInfo{
-				ID:      int32(C.msg_user_id(&msg)),
-				Nick:    C.GoString(C.msg_user_nick(&msg)),
-				Channel: int32(C.msg_user_channel(&msg)),
-			})
+			uid := int32(C.msg_user_id(&msg))
+			nick := C.GoString(C.msg_user_nick(&msg))
+			chanID := int32(C.msg_user_channel(&msg))
+			old, existed := c.user(uid)
+			c.setUser(UserInfo{ID: uid, Nick: nick, Channel: chanID})
+			if existed && old.Channel != chanID && chanID != 0 {
+				c.emit(Event{Kind: "moved", Nick: nick, UserID: uid, ChannelID: chanID})
+			}
 		case C.CLIENTEVENT_CMD_USER_LEFT:
-			c.dropUser(int32(C.msg_user_id(&msg)))
-			c.emit(Event{Kind: "user", Nick: C.GoString(C.msg_user_nick(&msg)), Joined: false})
+			uid := int32(C.msg_user_id(&msg))
+			chanID := int32(C.msg_user_channel(&msg))
+			c.dropUser(uid)
+			c.emit(Event{Kind: "left", Nick: C.GoString(C.msg_user_nick(&msg)),
+				UserID: uid, ChannelID: chanID})
 		case C.CLIENTEVENT_CMD_CHANNEL_NEW:
 			id := int32(C.msg_chan_id(&msg))
 			info := chanInfo{Name: C.GoString(C.msg_chan_name(&msg)), Parent: int32(C.msg_chan_parent(&msg))}
@@ -330,6 +354,7 @@ func (c *Client) loop(opt Options) {
 			direct := int(C.msg_text_type(&msg)) == int(C.MSGTYPE_USER)
 			c.emit(Event{Kind: "text", Nick: C.GoString(C.msg_text_from(&msg)),
 				Text:      C.GoString(C.msg_text(&msg)),
+				FromID:    int32(C.msg_text_from_id(&msg)),
 				ChannelID: int32(C.msg_text_channel(&msg)),
 				Direct:    direct})
 		case C.CLIENTEVENT_USER_AUDIOBLOCK:
@@ -370,6 +395,14 @@ func (c *Client) setUser(u UserInfo) {
 	c.users[u.ID] = u
 	c.stateMu.Unlock()
 	c.touch()
+}
+
+// user возвращает сохранённого участника.
+func (c *Client) user(id int32) (UserInfo, bool) {
+	c.stateMu.RLock()
+	defer c.stateMu.RUnlock()
+	u, ok := c.users[id]
+	return u, ok
 }
 
 func (c *Client) dropUser(id int32) {
@@ -548,6 +581,28 @@ func (c *Client) DownloadFile(f FileInfo, path string) error {
 	c.stateMu.Lock()
 	c.transfers[int32(tid)] = transferInfo{FileID: f.ID, Path: path}
 	c.stateMu.Unlock()
+	return nil
+}
+
+// SendPrivateMessage отправляет личное сообщение участнику.
+func (c *Client) SendPrivateMessage(to int32, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return errors.New("пустое сообщение")
+	}
+	if len([]rune(text)) > 500 {
+		return errors.New("слишком длинное сообщение")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return errors.New("клиент закрыт")
+	}
+	body := cs(text)
+	defer C.free(unsafe.Pointer(body))
+	if C.do_send_private_text(c.tt, C.INT32(to), body) < 0 {
+		return errors.New("TT_DoTextMessage отказал")
+	}
 	return nil
 }
 

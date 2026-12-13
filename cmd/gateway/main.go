@@ -522,6 +522,19 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 			if err := client.SendChannelMessage(cmd.Text); err != nil {
 				send(map[string]any{"kind": "status", "text": "чат: " + err.Error()})
 			}
+		case "pm":
+			if err := client.SendPrivateMessage(cmd.ID, cmd.Text); err != nil {
+				send(map[string]any{"kind": "status", "text": "личное: " + err.Error()})
+			} else {
+				nick := ""
+				for _, u := range client.Users() {
+					if u.ID == cmd.ID {
+						nick = u.Nick
+						break
+					}
+				}
+				send(map[string]any{"kind": "pm_sent", "user_id": cmd.ID, "nick": nick, "text": cmd.Text})
+			}
 		case "refresh":
 			send(state())
 		}
