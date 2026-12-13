@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,12 +41,23 @@ type server struct {
 	secure  bool
 	aliases map[string]string
 
-	mu   sync.Mutex
-	sess map[string]*session
+	mu    sync.Mutex
+	sess  map[string]*session
+	files map[string]downloadedFile
+}
+
+type downloadedFile struct {
+	Path    string
+	Name    string
+	Expires time.Time
 }
 
 func newServer(host string, port int, secure bool) *server {
-	return &server{ttHost: host, ttPort: port, secure: secure, sess: make(map[string]*session)}
+	return &server{
+		ttHost: host, ttPort: port, secure: secure,
+		sess:  make(map[string]*session),
+		files: make(map[string]downloadedFile),
+	}
 }
 
 func (s *server) token() string {
@@ -229,6 +242,24 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleDownload отдаёт скачанный из канала файл по одноразовому токену.
+func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("t")
+	s.mu.Lock()
+	f, ok := s.files[token]
+	if ok && time.Now().After(f.Expires) {
+		delete(s.files, token)
+		ok = false
+	}
+	s.mu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(f.Name))
+	http.ServeFile(w, r, f.Path)
+}
+
 func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
 	sess := s.get(r)
 	if sess == nil {
@@ -285,9 +316,47 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return conn.WriteJSON(v)
 	}
 
+	// снимок состояния: дерево каналов, участники, файлы, текущий канал
+	state := func() map[string]any {
+		return map[string]any{
+			"kind":     "state",
+			"channels": client.Channels(),
+			"users":    client.Users(),
+			"files":    client.Files(),
+			"current":  client.MyChannelID(),
+			"me":       client.MyUserID(),
+			"root":     client.RootID(),
+		}
+	}
+
+	// сюда складываем скачанные файлы этой сессии
+	tmpDir, err := os.MkdirTemp("", "ttweb-*")
+	if err != nil {
+		send(map[string]any{"kind": "status", "text": "нет временного каталога"})
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+
 	// события TT → браузер
 	go func() {
 		for ev := range client.Events {
+			if ev.Kind == "sync" || ev.Kind == "files" {
+				if err := send(state()); err != nil {
+					return
+				}
+				continue
+			}
+			if ev.Kind == "file_done" {
+				name := filepath.Base(ev.Text)
+				tok := s.token()
+				s.mu.Lock()
+				s.files[tok] = downloadedFile{Path: ev.Text, Name: name, Expires: time.Now().Add(30 * time.Minute)}
+				s.mu.Unlock()
+				if err := send(map[string]any{"kind": "file_ready", "name": name, "url": "/api/file?t=" + tok}); err != nil {
+					return
+				}
+				continue
+			}
 			if err := send(ev); err != nil {
 				return
 			}
@@ -313,16 +382,74 @@ func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// браузер → TT: бинарные кадры = Int16 моно 48 кГц
+	// первичный снимок, как только клиент вошёл в канал
+	go func() {
+		for range time.Tick(300 * time.Millisecond) {
+			if client.MyChannelID() != 0 {
+				if err := send(state()); err != nil {
+					return
+				}
+				return
+			}
+		}
+	}()
+
+	// браузер → TT: бинарные кадры = Int16 моно 48 кГц, текст = команды
 	for {
 		mt, data, err := conn.ReadMessage()
 		if err != nil {
 			return
 		}
-		if mt != websocket.BinaryMessage || len(data) < 2 {
+		if mt == websocket.BinaryMessage {
+			if len(data) >= 2 {
+				_ = client.SendPCM(data, 48000, 1)
+			}
 			continue
 		}
-		_ = client.SendPCM(data, 48000, 1)
+		var cmd struct {
+			Cmd  string `json:"cmd"`
+			ID   int32  `json:"id"`
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(data, &cmd); err != nil {
+			continue
+		}
+		switch cmd.Cmd {
+		case "join":
+			if cmd.ID != 0 {
+				if err := client.JoinChannel(cmd.ID); err != nil {
+					send(map[string]any{"kind": "status", "text": "канал: " + err.Error()})
+				}
+			}
+		case "download":
+			var target tt.FileInfo
+			for _, f := range client.Files() {
+				if f.ID == cmd.ID {
+					target = f
+					break
+				}
+			}
+			if target.ID == 0 {
+				send(map[string]any{"kind": "status", "text": "файл не найден"})
+				continue
+			}
+			name := filepath.Base(target.Name)
+			if name == "" || name == "." || name == "/" {
+				name = "file"
+			}
+			path := filepath.Join(tmpDir, name)
+			if err := client.DownloadFile(target, path); err != nil {
+				send(map[string]any{"kind": "status", "text": "файл: " + err.Error()})
+			} else {
+				send(map[string]any{"kind": "status", "text": "скачиваю " + name})
+			}
+		case "text":
+			if err := client.SendChannelMessage(cmd.Text); err != nil {
+				send(map[string]any{"kind": "status", "text": "чат: " + err.Error()})
+			}
+		case "refresh":
+			send(state())
+		}
 	}
 }
 
@@ -374,6 +501,7 @@ func main() {
 	mux.HandleFunc("/api/login", s.handleLogin)
 	mux.HandleFunc("/api/session", s.handleSession)
 	mux.HandleFunc("/api/logout", s.handleLogout)
+	mux.HandleFunc("/api/file", s.handleDownload)
 	mux.HandleFunc("/ws", s.handleWS)
 	mux.HandleFunc("/app.js", func(w http.ResponseWriter, r *http.Request) {
 		s.serveFile(w, "web/app.js", "text/javascript; charset=utf-8")

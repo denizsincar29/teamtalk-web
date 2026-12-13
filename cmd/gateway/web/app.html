@@ -7,35 +7,60 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<header>
+<header class="topbar">
   <h1>TeamTalk</h1>
   <p id="channel-label" class="muted"></p>
 </header>
 
-<main>
-  <section aria-labelledby="h-talk">
-    <h2 id="h-talk">Микрофон</h2>
-    <p id="status" role="status" aria-live="polite">Соединяюсь…</p>
-    <button id="ptt" type="button" class="ptt" aria-pressed="false">Говорить</button>
-    <p class="hint">Держите <kbd id="ptt-key">правый Ctrl</kbd> или кнопку, чтобы говорить. Отпустите — микрофон выключен.</p>
-  </section>
+<main class="layout">
+  <aside class="panel channels" aria-labelledby="h-channels">
+    <h2 id="h-channels">Каналы</h2>
+    <div id="tree" class="tree" role="tree" aria-label="Каналы сервера"></div>
+    <p class="hint">Enter на канале — войти в него.</p>
+  </aside>
 
-  <section aria-labelledby="h-users">
-    <h2 id="h-users">В канале</h2>
-    <ul id="users"></ul>
-  </section>
+  <section class="panel tabs">
+    <div class="tablist" role="tablist" aria-label="Разделы">
+      <button role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="true" tabindex="0">Чат</button>
+      <button role="tab" id="tab-users" aria-controls="panel-users" aria-selected="false" tabindex="-1">Участники</button>
+      <button role="tab" id="tab-files" aria-controls="panel-files" aria-selected="false" tabindex="-1">Файлы</button>
+      <button role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Настройки</button>
+    </div>
 
-  <section aria-labelledby="h-settings">
-    <h2 id="h-settings">Настройки</h2>
-    <label for="keybind">Клавиша «говорить»</label>
-    <input id="keybind" readonly placeholder="нажмите любую клавишу">
-    <button id="keyreset" type="button" class="secondary">Правый Ctrl</button>
-    <div class="row">
+    <div id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" class="tabpanel">
+      <ol id="chat" class="chat" aria-live="polite" aria-label="Сообщения канала"></ol>
+      <form id="chat-form" class="chat-form">
+        <label class="sr-only" for="chat-input">Сообщение в канал</label>
+        <input id="chat-input" autocomplete="off" placeholder="Сообщение в канал…">
+        <button type="submit">Отправить</button>
+      </form>
+    </div>
+
+    <div id="panel-users" role="tabpanel" aria-labelledby="tab-users" class="tabpanel" hidden>
+      <ul id="users" class="list"></ul>
+    </div>
+
+    <div id="panel-files" role="tabpanel" aria-labelledby="tab-files" class="tabpanel" hidden>
+      <ul id="files" class="list"></ul>
+      <p id="files-hint" class="hint">Файлы каналов, которые видит сервер. Скачивание идёт через гейтвей.</p>
+    </div>
+
+    <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="tabpanel" hidden>
+      <label for="keybind">Клавиша «говорить»</label>
+      <input id="keybind" readonly placeholder="нажмите любую клавишу">
+      <button id="keyreset" type="button" class="secondary">Вернуть правый Ctrl</button>
+      <p class="hint">Клавиша запоминается в этом браузере.</p>
       <button id="logout" type="button" class="secondary">Выйти</button>
     </div>
-    <p class="hint">Клавиша запоминается в этом браузере. Правый Ctrl по умолчанию.</p>
   </section>
 </main>
+
+<footer class="talkbar">
+  <p id="status" role="status" aria-live="polite">Соединяюсь…</p>
+  <button id="ptt" type="button" class="ptt" aria-pressed="false">Говорить</button>
+  <p class="hint">Держите <kbd id="ptt-key">правый Ctrl</kbd> или кнопку, чтобы говорить.</p>
+</footer>
+
 <script src="/app.js"></script>
 </body>
 </html>
