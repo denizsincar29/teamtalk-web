@@ -27,24 +27,32 @@ RUN go build -trimpath -ldflags "-s -w" -o /out/gateway ./cmd/gateway
 
 # Все библиотеки, которые нужны SDK, собираем рядом с ним — тогда в рантайме
 # не важно, как называются пакеты в дистрибутиве.
-RUN mkdir -p /out/libs \
+# Копируем с сохранением путей: libpulse ищет libpulsecommon рядом с собой в
+# подкаталоге pulseaudio, плоское копирование ломает зависимости.
+RUN mkdir -p /out/root /tmp/libs \
     && ldd third_party/lib/libTeamTalk5.so | awk '/=> \//{print $3}' | sort -u > /tmp/deps.txt \
-    && grep -vE '/(libc|libm|libdl|libpthread|librt|ld-linux)[^/]*\.so' /tmp/deps.txt | xargs -r cp -L -t /out/libs \
-    && cp -L third_party/lib/libTeamTalk5.so /out/libs/ \
-    && ls /out/libs
+    && grep -vE '/(libc|libm|libdl|libpthread|librt|ld-linux)[^/]*\.so' /tmp/deps.txt > /tmp/keep.txt \
+    && cat /tmp/keep.txt | xargs -r cp -L --parents -t /out/root \
+    && install -D -m 755 third_party/lib/libTeamTalk5.so /out/root/usr/local/lib/libTeamTalk5.so \
+    && cat /tmp/keep.txt
 
 # --- запуск ---
 FROM ubuntu:26.04
 
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates \
+        libmpg123-0t64 libmp3lame0 \
+        libasound2t64 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /out/gateway /usr/local/bin/gateway
-COPY --from=build /out/libs/ /usr/local/lib/teamtalk/
+COPY --from=build /out/root/ /
 
-ENV LD_LIBRARY_PATH=/usr/local/lib/teamtalk
-RUN ! ldd /usr/local/lib/teamtalk/libTeamTalk5.so | grep -q "not found"
+ENV LD_LIBRARY_PATH=/usr/local/lib
+RUN ldconfig \
+    && ldd /usr/local/lib/libTeamTalk5.so > /tmp/ldd.txt \
+    && grep "not found" /tmp/ldd.txt || true
+RUN ! grep -q "not found" /tmp/ldd.txt
 
 RUN useradd --system --create-home --home-dir /data --shell /usr/sbin/nologin gateway
 

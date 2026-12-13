@@ -153,6 +153,7 @@ func (c *Client) loop(opt Options) {
 		case C.CLIENTEVENT_CON_SUCCESS:
 			C.TT_DoLogin(c.tt, cs(opt.Nickname), cs(opt.Username), cs(opt.Password))
 		case C.CLIENTEVENT_CON_FAILED, C.CLIENTEVENT_CON_LOST, C.CLIENTEVENT_CON_CRYPT_ERROR:
+			log.Printf("SDK: соединение закрыто, событие %d", int(C.msg_event(&msg)))
 			c.emit(Event{Kind: "status", Text: "соединение с сервером потеряно"})
 			return
 		case C.CLIENTEVENT_CMD_MYSELF_LOGGEDIN:

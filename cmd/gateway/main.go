@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io/fs"
 	"log"
@@ -114,6 +115,10 @@ func loadConfig(path string) (map[string]string, error) {
 		return nil, nil
 	}
 	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		log.Printf("конфиг %s не найден — алиасы каналов выключены", path)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

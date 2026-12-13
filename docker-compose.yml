@@ -7,16 +7,13 @@ services:
     container_name: teamtalk-web
     restart: unless-stopped
     env_file: .env
-    extra_hosts:
-      # чтобы TT_HOST=host.docker.internal указывал на хост-машину
-      - "host.docker.internal:host-gateway"
+    # Сеть хоста нужна из-за TeamTalk SDK: он поднимает UDP-сессию со своим
+    # локальным адресом, и в bridge-сети TT_Connect стабильно падает.
+    # Побочный эффект: гейтвей слушает порт из LISTEN прямо на хосте.
+    network_mode: host
     volumes:
       # алиасы каналов и прочие настройки — правится без пересборки
       - ./gateway.json:/data/gateway.json:ro
-    ports:
-      # наружу не торчим: сюда смотрит nginx/caddy/apache на хосте
-      - "127.0.0.1:8090:8090"
-      # если публикуете контейнер напрямую, замените на "8090:8090"
     healthcheck:
       test: ["CMD-SHELL", "timeout 3 bash -c '</dev/tcp/127.0.0.1/8090' || exit 1"]
       interval: 30s
